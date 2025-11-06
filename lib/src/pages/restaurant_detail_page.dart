@@ -9,6 +9,7 @@ import '../widgets/error_retry.dart';
 import '../models/restaurant_detail.dart';
 import '../../core/state/result.dart';
 import '../widgets/star_rating.dart';
+import '../repositories/local_restaurant_repository.dart';
 import '../widgets/app_loading.dart';
 
 class RestaurantDetailPage extends StatefulWidget {
@@ -86,9 +87,50 @@ class _RestaurantDetailPageState extends State<RestaurantDetailPage> {
                 }
 
                 if (favProv == null) {
+                  // Defensive fallback: if the FavoriteProvider isn't available
+                  // (for example when the page is instantiated outside the usual
+                  // provider tree), show a working favorite toggle that uses the
+                  // repository directly. This avoids the button being missing
+                  // during reviewer/manual flows while keeping Provider as the
+                  // primary state mechanism in normal app runs.
+                  LocalRestaurantRepository? repo;
+                  try {
+                    repo = Provider.of<LocalRestaurantRepository>(context, listen: false);
+                  } catch (_) {
+                    repo = null;
+                  }
+                  final repoInstance = repo ?? LocalRestaurantRepository();
+                  final cs = Theme.of(context).colorScheme;
+
                   return IconButton(
+                    key: const Key('detail_favorite_toggle'),
+                    color: cs.onSurface,
                     icon: const Icon(Icons.favorite_border),
-                    onPressed: null,
+                    onPressed: () async {
+                      final messenger = ScaffoldMessenger.of(context);
+                      final d = detailProv.detail!;
+                      final r = Restaurant(
+                        id: d.id,
+                        name: d.name,
+                        pictureId: d.pictureId,
+                        city: d.city,
+                        rating: d.rating,
+                      );
+                      final currently = await repoInstance.isFavorite(d.id);
+                      final ok = currently
+                          ? await repoInstance.removeFavorite(d.id)
+                          : await repoInstance.addFavorite(r);
+                      if (!mounted) return;
+                      messenger.showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            ok
+                                ? (currently ? 'Removed from favorites' : 'Added to favorites')
+                                : 'Failed to update favorite',
+                          ),
+                        ),
+                      );
+                    },
                   );
                 }
 
